@@ -1,0 +1,89 @@
+diff -ruN a/fretsonfire/Font.py b/fretsonfire/Font.py
+--- a/fretsonfire/Font.py	2026-12-30 11:29:06.436956729 +0000
++++ b/fretsonfire/Font.py	2026-12-30 11:29:06.439864392 +0000
+@@ -185,7 +185,7 @@
+     glDisable(GL_TEXTURE_2D)
+ 
+   def _allocateGlyphTexture(self):
+-    t = TextureAtlas(size = min(1024, glGetInteger(GL_MAX_TEXTURE_SIZE)))
++    t = TextureAtlas(size = min(1024, glGetInteger(GL_MAX_TEXTURE_SIZE) or 1024))
+     t.texture.setFilter(GL_LINEAR, GL_LINEAR)
+     t.texture.setRepeat(GL_CLAMP, GL_CLAMP)
+     self.glyphTextures.append(t)
+diff -ruN a/fretsonfire/GameEngine.py b/fretsonfire/GameEngine.py
+--- a/fretsonfire/GameEngine.py	2026-12-30 11:29:06.442635942 +0000
++++ b/fretsonfire/GameEngine.py	2026-12-30 11:29:06.448864392 +0000
+@@ -168,10 +168,17 @@
+     viewport = glGetIntegerv(GL_VIEWPORT)
+     h = viewport[3] - viewport[1]
+     w = viewport[2] - viewport[0]
++    # PortMaster/gl4es en Mali fbdev: el viewport inicial puede venir
++    # a cero (log RG40XX H 2026-12-30, ZeroDivisionError en View).
++    # La resolucion pedida es la verdad: se usa y se fija explicitamente.
++    if w <= 0 or h <= 0:
++      Log.warn("GL_VIEWPORT inicial %s; uso resolucion pedida %sx%s"
++               % (list(viewport), width, height))
++      w, h = width, height
+     geometry = (0, 0, w, h)
+     self.svg = SvgContext(geometry)
+     self.svg.setRenderingQuality(self.config.get("opengl", "svgquality"))
+-    glViewport(int(viewport[0]), int(viewport[1]), int(viewport[2]), int(viewport[3]))
++    glViewport(0, 0, int(w), int(h))
+ 
+     self.input     = Input()
+     self.view      = View(self, geometry)
+diff -ruN a/fretsonfire/View.py b/fretsonfire/View.py
+--- a/fretsonfire/View.py	2026-12-30 11:29:06.452143080 +0000
++++ b/fretsonfire/View.py	2026-12-30 11:29:06.453864392 +0000
+@@ -71,6 +71,9 @@
+     self.engine = engine
+     w = self.geometry[2] - self.geometry[0]
+     h = self.geometry[3] - self.geometry[1]
++    if w <= 0 or h <= 0:  # viewport gl4es sin inicializar
++      w, h = 640, 480
++      self.geometry = (0, 0, w, h)
+     self.aspectRatio = float(w) / float(h)
+ 
+   def pushLayer(self, layer):
+@@ -145,6 +148,8 @@
+     glLoadIdentity()
+ 
+     viewport = glGetIntegerv(GL_VIEWPORT)
++    if viewport[2] - viewport[0] <= 0 or viewport[3] - viewport[1] <= 0:
++      viewport = self.geometry
+     if normalize:
+       w = viewport[2] - viewport[0]
+       h = viewport[3] - viewport[1]
+@@ -172,6 +177,10 @@
+     viewport = glGetIntegerv(GL_VIEWPORT)
+     w = viewport[2] - viewport[0]
+     h = viewport[3] - viewport[1]
++    if w <= 0 or h <= 0:
++      viewport = self.geometry
++      w = viewport[2] - viewport[0]
++      h = viewport[3] - viewport[1]
+     s = (w, h, w, h)
+ 
+     geometry = tuple([(type(coord) == float) and int(s[i] * coord) or int(coord) for i, coord in enumerate(geometry)])
+diff -ruN a/main.py b/main.py
+--- a/main.py	2026-12-30 11:29:06.457033369 +0000
++++ b/main.py	2026-12-30 11:29:06.463864393 +0000
+@@ -130,10 +130,17 @@
+             log("driver de video SDL desconocido:", e)
+         try:
+             from OpenGL.GL import glGetString, GL_VENDOR, GL_RENDERER, \
+-                GL_VERSION
++                GL_VERSION, glGetIntegerv, GL_VIEWPORT, glViewport
+             log("GL vendor/renderer/version:",
+                 glGetString(GL_VENDOR), glGetString(GL_RENDERER),
+                 glGetString(GL_VERSION))
++            vp = list(glGetIntegerv(GL_VIEWPORT))
++            log("GL_VIEWPORT tras ventana:", vp,
++                "superficie:", superficie.get_size())
++            if vp[2] - vp[0] <= 0 or vp[3] - vp[1] <= 0:
++                sw, sh = superficie.get_size()
++                glViewport(0, 0, int(sw), int(sh))
++                log("GL_VIEWPORT fijado a", sw, sh)
+         except Exception as e:
+             log("GL sin identificar todavia:", e)
+         try:

@@ -1,0 +1,284 @@
+diff -ruN "/tmp/frets-v107-package/Frets on Fire Original.sh" "package/Frets on Fire Original.sh"
+--- "/tmp/frets-v107-package/Frets on Fire Original.sh"	2026-12-30 15:29:02.608639519 +0000
++++ "package/Frets on Fire Original.sh"	2026-12-30 15:41:33.729691415 +0000
+@@ -1,5 +1,5 @@
+ #!/bin/bash
+-# Frets on Fire ORIGINAL v1.0.7 - codigo original de Unreal Voodoo
++# Frets on Fire ORIGINAL v1.0.8 - codigo original de Unreal Voodoo
+ # (revival Python 3 sildur/fretsonfire 1.6.1, GPL-2.0+) corriendo
+ # tal cual sobre pygame_sdl2 del runtime Ren'Py de PortMaster, con
+ # gl4es traduciendo su OpenGL fijo 1.x a GLES2 de la Mali.
+@@ -28,7 +28,7 @@
+ mkdir -p "$CONFDIR/.fretsonfire/songs"
+ cd "$GAMEDIR" || exit 1
+ > "$GAMEDIR/log.txt" && exec > >(tee "$GAMEDIR/log.txt") 2>&1
+-echo "=== Frets on Fire ORIGINAL v1.0.7 (upstream 1.6.1) ==="
++echo "=== Frets on Fire ORIGINAL v1.0.8 (upstream 1.6.1) ==="
+ echo "CFW_NAME=$CFW_NAME directory=$directory DISPLAY=${DISPLAY_WIDTH}x${DISPLAY_HEIGHT}"
+ export SDL_GAMECONTROLLERCONFIG="${SDL_GAMECONTROLLERCONFIG:-$sdl_controllerconfig}"
+ echo "SDL_GAMECONTROLLERCONFIG=$SDL_GAMECONTROLLERCONFIG"
+diff -ruN /tmp/frets-v107-package/README.md package/README.md
+--- /tmp/frets-v107-package/README.md	2026-12-30 15:29:14.007065990 +0000
++++ package/README.md	2026-12-30 15:41:33.732840795 +0000
+@@ -1,4 +1,4 @@
+-# Frets on Fire ORIGINAL v1.0.7 para PortMaster
++# Frets on Fire ORIGINAL v1.0.8 para PortMaster
+ 
+ Esto es el **Frets on Fire original** de Unreal Voodoo, no un motor
+ nuevo ni una copia: el código del juego (revival Python 3
+@@ -9,12 +9,12 @@
+ 
+ ## Instalación
+ 
+-- Copia `frets-on-fire-original-v1.0.7.zip` a la carpeta **autoinstall**
++- Copia `frets-on-fire-original-v1.0.8.zip` a la carpeta **autoinstall**
+   de PortMaster y arranca PortMaster para que lo instale.
+ - La primera vez puede descargar el runtime Ren'Py
+   (`renpy_8.3.4.squashfs`) si no está ya en la consola; hace falta
+   Wi-Fi solo para esa descarga.
+-- El parche ligero `frets-on-fire-original-parche-v1.0.7.zip` **no** va
++- El parche ligero `frets-on-fire-original-parche-v1.0.8.zip` **no** va
+   en autoinstall: solo vale descomprimido encima de `ports/` si ya
+   tienes instalada esta versión original, porque no lleva las
+   canciones.
+@@ -113,7 +113,7 @@
+   de la RG es EGL, no GLX) para que el primer texto del menú no
+   explote al guardar los punteros de vértices;
+   la v1.0.6 añadió el contador FPS y midió en la RG menú a 58 fps
+-  pero partida a 9-24 y lista a 2-3; la v1.0.7 optimiza mallas,
++  pero partida a 9-24 y lista a 2-3; la v1.0.8 optimiza mallas,
+   temporizador, escenario y ventana de acierto. Falta confirmar
+   esta versión exacta en la RG. Los riesgos que quedan
+   son el rendimiento de PyOpenGL por ctypes en el H700 y la
+Binary files /tmp/frets-v107-package/frets-on-fire-original/__pycache__/actualizar_controles.cpython-312.pyc and package/frets-on-fire-original/__pycache__/actualizar_controles.cpython-312.pyc differ
+diff -ruN /tmp/frets-v107-package/frets-on-fire-original/actualizar_controles.py package/frets-on-fire-original/actualizar_controles.py
+--- /tmp/frets-v107-package/frets-on-fire-original/actualizar_controles.py	2026-12-30 12:46:57.559430531 +0000
++++ package/frets-on-fire-original/actualizar_controles.py	2026-12-30 15:41:33.729409933 +0000
+@@ -80,6 +80,8 @@
+ poner("player", "key_5", joy("b", 3))              # A fisica naranja
+ poner("player", "key_action1", hat(0, 1))          # cruceta arriba rasguea
+ poner("player", "key_action2", hat(0, -1))         # cruceta abajo rasguea
++poner("player", "key_pick_alt1", joy("y", 6))          # X fisica rasguea
++poner("player", "key_pick_alt2", joy("x", 5))          # Y fisica rasguea
+ poner("player", "key_accept", joy("b", 3))          # A fisica: confirmar
+ poner("player", "key_cancel", joy("a", 4))          # B fisica: volver
+ poner("player", "key_up", hat(0, 1))
+@@ -91,7 +93,7 @@
+ with open(RUTA, "w", encoding="iso-8859-1") as f:
+     ini.write(f)
+ print("[controles] ini actualizado:", RUTA)
+-print("[controles] A confirma/naranja=%s B vuelve=%s Start=pausa trastes L2=%s L1=%s R1=%s R2=%s A=%s rasgueo cruceta arriba/abajo"
++print("[controles] A confirma/naranja=%s B vuelve=%s Start=pausa trastes L2=%s L1=%s R1=%s R2=%s A=%s rasgueo cruceta arriba/abajo o X/Y"
+       % (boton("b", 3), boton("a", 4),
+          boton("lefttrigger", 13), boton("leftshoulder", 7),
+          boton("rightshoulder", 8), boton("righttrigger", 14),
+diff -ruN /tmp/frets-v107-package/frets-on-fire-original/fretsonfire/Guitar.py package/frets-on-fire-original/fretsonfire/Guitar.py
+--- /tmp/frets-v107-package/frets-on-fire-original/fretsonfire/Guitar.py	2026-12-30 15:28:32.722838136 +0000
++++ package/frets-on-fire-original/fretsonfire/Guitar.py	2026-12-30 15:41:27.108341425 +0000
+@@ -274,8 +274,8 @@
+       self.noteMesh.render("Mesh_003")
+     glColor4f(.75 * color[0], .75 * color[1], .75 * color[2], color[3])
+     self.noteMesh.render("Mesh")
+-    glColor4f(.25 * color[0], .25 * color[1], .25 * color[2], color[3])
+-    self.noteMesh.render("Mesh_002")
++    # v1.0.8: fuera Mesh_002 (capa oscura) en la H700: era el
++    # tercer render completo por nota y apenas se distingue.
+     glDepthMask(0)
+     glPopMatrix()
+     glEnable(GL_BLEND)
+@@ -355,7 +355,7 @@
+       proj  = 1.0 / self.currentPeriod / beatsPerUnit
+ 
+       # Increase these values to improve performance
+-      step1 = dt * proj * 25
++      step1 = dt * proj * 12  # v1.0.8: onda mas basta, mitad de vertices
+       step2 = 10.0
+ 
+       if dt < 1e-3:
+diff -ruN /tmp/frets-v107-package/frets-on-fire-original/fretsonfire/GuitarScene.py package/frets-on-fire-original/fretsonfire/GuitarScene.py
+--- /tmp/frets-v107-package/frets-on-fire-original/fretsonfire/GuitarScene.py	2026-12-30 15:28:32.723391966 +0000
++++ package/frets-on-fire-original/fretsonfire/GuitarScene.py	2026-12-30 15:41:27.121044442 +0000
+@@ -24,7 +24,7 @@
+ from .Menu import Menu
+ from .Guitar import Guitar, KEYS
+ from .Language import _
+-from . import Player, Dialogs, Data, Theme, View, Audio, Stage, Settings
++from . import Player, Dialogs, Data, Theme, View, Audio, Stage, Settings, Log
+ 
+ import math
+ import pygame
+@@ -258,7 +258,10 @@
+ 
+     self.lastPickPos = pos
+ 
++    _req = [n[1].number for n in self.guitar.getRequiredNotes(self.song, pos)]
++    _held = [i for i, k in enumerate(KEYS) if self.controls.getState(k)]
+     if self.guitar.startPick(self.song, pos, self.controls):
++      Log.info("[nota] ACIERTO pos=%.0f trastes=%s racha=%d puntos=%d" % (pos, _req, self.player.streak + 1, self.player.score))
+       self.song.setGuitarVolume(self.guitarVolume)
+       self.player.streak += 1
+       self.player.notesHit += len(self.guitar.playedNotes)
+@@ -267,6 +270,7 @@
+       if self.player.streak % 10 == 0:
+         self.lastMultTime = pos
+     else:
++      Log.info("[nota] fallo pos=%.0f requeridos=%s mantenidos=%s" % (pos, _req, _held))
+       self.song.setGuitarVolume(0.0)
+       self.player.streak = 0
+       self.stage.triggerMiss(pos)
+diff -ruN /tmp/frets-v107-package/frets-on-fire-original/fretsonfire/Mesh.py package/frets-on-fire-original/fretsonfire/Mesh.py
+--- /tmp/frets-v107-package/frets-on-fire-original/fretsonfire/Mesh.py	2026-12-30 15:28:24.731726075 +0000
++++ package/frets-on-fire-original/fretsonfire/Mesh.py	2026-12-30 15:41:27.107799192 +0000
+@@ -41,6 +41,7 @@
+     self.doc = Collada.DaeDocument()
+     self.doc.LoadDocumentFromFile(fileName)
+     self.geoms = {}       # nombre -> [(verts, norms, texcoords, n)]
++    self.nodes = {}       # nombre/None -> [(transforms, parts)]
+     self._built = False
+ 
+   def _unflatten(self, array, stride):
+@@ -116,52 +117,51 @@
+       self.geoms[geom.name] = parts
+ 
+   def _drawParts(self, parts):
++    # v1.0.8: estados cliente una vez por malla, no por sub-malla.
++    glEnableClientState(GL_VERTEX_ARRAY)
++    glEnableClientState(GL_NORMAL_ARRAY)
++    glEnableClientState(GL_TEXTURE_COORD_ARRAY)
+     for verts, norms, texs, n in parts:
+-      glEnableClientState(GL_VERTEX_ARRAY)
+       glVertexPointer(3, GL_FLOAT, 0, verts)
+       if norms is not None:
+-        glEnableClientState(GL_NORMAL_ARRAY)
+         glNormalPointer(GL_FLOAT, 0, norms)
+       if texs is not None:
+-        glEnableClientState(GL_TEXTURE_COORD_ARRAY)
+         glTexCoordPointer(2, GL_FLOAT, 0, texs)
+       glDrawArrays(GL_TRIANGLES, 0, n)
+-      glDisableClientState(GL_VERTEX_ARRAY)
+-      if norms is not None:
+-        glDisableClientState(GL_NORMAL_ARRAY)
+-      if texs is not None:
+-        glDisableClientState(GL_TEXTURE_COORD_ARRAY)
++    glDisableClientState(GL_VERTEX_ARRAY)
++    glDisableClientState(GL_NORMAL_ARRAY)
++    glDisableClientState(GL_TEXTURE_COORD_ARRAY)
+ 
+   def render(self, geomName = None):
+     if not self._built:
+       self._build()
+     if not self.geoms:
+       return
+-    for scene in self.doc.visualScenesLibrary.items:
+-      for node in scene.nodes:
+-        for n, light in enumerate(node.iLights):
+-          if light.object:
+-            pos = [0.0, 0.0, 0.0, 1.0]
+-            for t in node.transforms:
+-              if t[0] == "translate":
+-                pos = t[1]
+-            self.setupLight(light.object, n, pos)
+-    for scene in self.doc.visualScenesLibrary.items:
+-      for node in scene.nodes:
+-        if geomName is not None and node.name != geomName:
+-          continue
+-        for geom in node.iGeometries:
+-          if geom.object and geom.object.name in self.geoms:
+-            glPushMatrix()
+-            for t in node.transforms:
+-              if t[0] == "translate":
+-                glTranslatef(*t[1])
+-              elif t[0] == "rotate":
+-                glRotatef(t[1][3], t[1][0], t[1][1], t[1][2])
+-              elif t[0] == "scale":
+-                glScalef(*t[1])
+-            self._drawParts(self.geoms[geom.object.name])
+-            glPopMatrix()
+-    glDisable(GL_LIGHTING)
+-    for n in range(8):
+-      glDisable(GL_LIGHT0 + n)
++    # v1.0.8: nodos/transformaciones cacheados. Antes cada nota
++    # recorria escenas y reconfiguraba luces (3 renders por nota);
++    # la iluminacion la pone quien la necesita (teclas).
++    if geomName not in self.nodes:
++      lista = []
++      for scene in self.doc.visualScenesLibrary.items:
++        for node in scene.nodes:
++          if geomName is not None and node.name != geomName:
++            continue
++          for geom in node.iGeometries:
++            if geom.object and geom.object.name in self.geoms:
++              lista.append((tuple(node.transforms),
++                            self.geoms[geom.object.name]))
++      self.nodes[geomName] = lista
++    for transforms, parts in self.nodes[geomName]:
++      if transforms:
++        glPushMatrix()
++        for t in transforms:
++          if t[0] == "translate":
++            glTranslatef(*t[1])
++          elif t[0] == "rotate":
++            glRotatef(t[1][3], t[1][0], t[1][1], t[1][2])
++          elif t[0] == "scale":
++            glScalef(*t[1])
++        self._drawParts(parts)
++        glPopMatrix()
++      else:
++        self._drawParts(parts)
+diff -ruN /tmp/frets-v107-package/frets-on-fire-original/fretsonfire/Player.py package/frets-on-fire-original/fretsonfire/Player.py
+--- /tmp/frets-v107-package/frets-on-fire-original/fretsonfire/Player.py	2026-12-30 12:13:12.976651972 +0000
++++ package/frets-on-fire-original/fretsonfire/Player.py	2026-12-30 15:41:33.728934060 +0000
+@@ -85,6 +85,8 @@
+ Config.define("player", "key_5",        str, "K_F5",     text = _("Fret #5"))
+ Config.define("player", "key_cancel",   str, "K_ESCAPE", text = _("Cancel"))
+ Config.define("player", "key_accept",   str, "K_RETURN", text = _("Accept"))
++Config.define("player", "key_pick_alt1", str, "K_F6", text = "Rasgueo alternativo 1")
++Config.define("player", "key_pick_alt2", str, "K_F7", text = "Rasgueo alternativo 2")
+ Config.define("player", "name",         str, "")
+ Config.define("player", "difficulty",   int, Song.EASY_DIFFICULTY)
+ 
+@@ -109,6 +111,7 @@
+       ("key_left", LEFT), ("key_right", RIGHT),
+       ("key_up", UP), ("key_down", DOWN),
+       ("key_action1", ACTION1), ("key_action2", ACTION2),
++      ("key_pick_alt1", ACTION1), ("key_pick_alt2", ACTION2),
+       ("key_1", KEY1), ("key_2", KEY2), ("key_3", KEY3),
+       ("key_4", KEY4), ("key_5", KEY5),
+       ("key_cancel", CANCEL), ("key_accept", ACCEPT),
+Binary files /tmp/frets-v107-package/frets-on-fire-original/fretsonfire/__pycache__/Guitar.cpython-312.pyc and package/frets-on-fire-original/fretsonfire/__pycache__/Guitar.cpython-312.pyc differ
+Binary files /tmp/frets-v107-package/frets-on-fire-original/fretsonfire/__pycache__/GuitarScene.cpython-312.pyc and package/frets-on-fire-original/fretsonfire/__pycache__/GuitarScene.cpython-312.pyc differ
+Binary files /tmp/frets-v107-package/frets-on-fire-original/fretsonfire/__pycache__/Mesh.cpython-312.pyc and package/frets-on-fire-original/fretsonfire/__pycache__/Mesh.cpython-312.pyc differ
+Binary files /tmp/frets-v107-package/frets-on-fire-original/fretsonfire/__pycache__/Player.cpython-312.pyc and package/frets-on-fire-original/fretsonfire/__pycache__/Player.cpython-312.pyc differ
+diff -ruN /tmp/frets-v107-package/frets-on-fire-original/fretsonfire/data/stage.ini package/frets-on-fire-original/fretsonfire/data/stage.ini
+--- /tmp/frets-v107-package/frets-on-fire-original/fretsonfire/data/stage.ini	2026-12-30 15:28:32.766831007 +0000
++++ package/frets-on-fire-original/fretsonfire/data/stage.ini	2026-12-30 15:41:27.109560341 +0000
+@@ -110,8 +110,8 @@
+ yres         = 256
+ xpos         = -0.87
+ ypos         = -0.75
+-xscale       = 3.0
+-yscale       = 3.0
++xscale       = 1.6
++yscale       = 1.6
+ src_blending = src_alpha
+ dst_blending = one
+ foreground   = 1
+@@ -135,8 +135,8 @@
+ yres         = 256
+ xpos         = 0.83
+ ypos         = -0.75
+-xscale       = 3.0
+-yscale       = 3.0
++xscale       = 1.6
++yscale       = 1.6
+ src_blending = src_alpha
+ dst_blending = one
+ foreground   = 1
+diff -ruN /tmp/frets-v107-package/port.json package/port.json
+--- /tmp/frets-v107-package/port.json	2026-12-30 15:29:09.046544238 +0000
++++ package/port.json	2026-12-30 15:41:33.733524370 +0000
+@@ -1 +1 @@
+-{"attr": {"arch": ["aarch64"], "desc": "Frets on Fire ORIGINAL v1.0.7 (30-12-2026). El juego original de Unreal Voodoo (revival Python 3 sildur/fretsonfire 1.6.1, GPL-2.0+) corriendo tal cual en RG40XX H/H700: su menu, su escenario, sus dificultades y su editor de canciones, en espanol. Python sobre pygame_sdl2 del runtime Ren'Py de PortMaster, OpenGL fijo 1.x traducido a GLES2 con gl4es, PyOpenGL 3.1.7 incluido. Incluye 8 canciones libres de Debian (Muldjord CC BY-SA 3.0, Sectoid MIT); las 3 canciones originales son propietarias y no van dentro. Canciones propias en ports/frets-on-fire-original/conf/.fretsonfire/songs/. Trastes L2 verde, L1 rojo, R1 amarillo, R2 azul, A naranja; rasgueo cruceta arriba/abajo; A confirma, B vuelve, Start pausa solo en partida, salir con Select+Start o desde Salir. Confirmado en RG40XX H: menu con musica, lista de canciones y entrada a partida; v1.0.5 corrige crash con botones sin mapear, cruceta diagonal y rendimiento de cargas; v1.0.6 anade contador FPS; v1.0.7 optimiza (mallas por arrays de vertices en vez de display lists, temporizador que duerme en vez de girar en vacio, menos luces de escenario, ventana de acierto mas generosa) tras medir 9-24 fps en partida y 2-3 en la lista, aun sin confirmar; ROCKNIX sin probar.", "exp": false, "genres": ["rhythm", "music"], "image": {"covers": ["cover.png"], "screenshot": "screenshot.png", "thumbnail": null, "video": null}, "inst": "Copia el zip completo a autoinstall. La primera vez puede descargar el runtime Ren'Py si no esta. El parche ligero solo vale encima de una instalacion original ya hecha, descomprimido sobre ports/, nunca en autoinstall.", "porter": ["Smok"], "reqs": [], "rtr": true, "runtime": "renpy_8.3.4.squashfs", "title": "Frets on Fire"}, "items": ["Frets on Fire Original.sh", "frets-on-fire-original"], "items_opt": null, "name": "frets-on-fire-original-v1.0.7.zip", "version": 4}
+\ No newline at end of file
++{"attr": {"arch": ["aarch64"], "desc": "Frets on Fire ORIGINAL v1.0.8 (30-12-2026). El juego original de Unreal Voodoo (revival Python 3 sildur/fretsonfire 1.6.1, GPL-2.0+) corriendo tal cual en RG40XX H/H700: su menu, su escenario, sus dificultades y su editor de canciones, en espanol. Python sobre pygame_sdl2 del runtime Ren'Py de PortMaster, OpenGL fijo 1.x traducido a GLES2 con gl4es, PyOpenGL 3.1.7 incluido. Incluye 8 canciones libres de Debian (Muldjord CC BY-SA 3.0, Sectoid MIT); las 3 canciones originales son propietarias y no van dentro. Canciones propias en ports/frets-on-fire-original/conf/.fretsonfire/songs/. Trastes L2 verde, L1 rojo, R1 amarillo, R2 azul, A naranja; rasgueo cruceta arriba/abajo; A confirma, B vuelve, Start pausa solo en partida, salir con Select+Start o desde Salir. Confirmado en RG40XX H: menu con musica, lista de canciones y entrada a partida; v1.0.5 corrige crash con botones sin mapear, cruceta diagonal y rendimiento de cargas; v1.0.6 anade contador FPS; v1.0.8 optimiza (mallas por arrays de vertices en vez de display lists, temporizador que duerme en vez de girar en vacio, menos luces de escenario, ventana de acierto mas generosa) tras medir 9-24 fps en partida y 2-3 en la lista, aun sin confirmar; ROCKNIX sin probar. v1.0.8: menos trabajo por nota y escenario, registro [nota] acierto/fallo y rasgueo alternativo X/Y tras medir 10-27 fps con muchas notas.", "exp": false, "genres": ["rhythm", "music"], "image": {"covers": ["cover.png"], "screenshot": "screenshot.png", "thumbnail": null, "video": null}, "inst": "Copia el zip completo a autoinstall. La primera vez puede descargar el runtime Ren'Py si no esta. El parche ligero solo vale encima de una instalacion original ya hecha, descomprimido sobre ports/, nunca en autoinstall.", "porter": ["Smok"], "reqs": [], "rtr": true, "runtime": "renpy_8.3.4.squashfs", "title": "Frets on Fire"}, "items": ["Frets on Fire Original.sh", "frets-on-fire-original"], "items_opt": null, "name": "frets-on-fire-original-v1.0.8.zip", "version": 4}
+\ No newline at end of file

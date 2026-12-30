@@ -1,0 +1,117 @@
+--- a/Frets on Fire Original.sh
++++ b/Frets on Fire Original.sh
+@@ -1,5 +1,5 @@
+ #!/bin/bash
+-# Frets on Fire ORIGINAL v1.0.1.1 - codigo original de Unreal Voodoo
++# Frets on Fire ORIGINAL v1.0.2 - codigo original de Unreal Voodoo
+ # (revival Python 3 sildur/fretsonfire 1.6.1, GPL-2.0+) corriendo
+ # tal cual sobre pygame_sdl2 del runtime Ren'Py de PortMaster, con
+ # gl4es traduciendo su OpenGL fijo 1.x a GLES2 de la Mali.
+@@ -27,7 +27,7 @@
+ mkdir -p "$CONFDIR/.fretsonfire/songs"
+ cd "$GAMEDIR" || exit 1
+ > "$GAMEDIR/log.txt" && exec > >(tee "$GAMEDIR/log.txt") 2>&1
+-echo "=== Frets on Fire ORIGINAL v1.0.1.1 (upstream 1.6.1) ==="
++echo "=== Frets on Fire ORIGINAL v1.0.2 (upstream 1.6.1) ==="
+ echo "CFW_NAME=$CFW_NAME directory=$directory DISPLAY=${DISPLAY_WIDTH}x${DISPLAY_HEIGHT}"
+ export SDL_GAMECONTROLLERCONFIG="${SDL_GAMECONTROLLERCONFIG:-$sdl_controllerconfig}"
+ echo "SDL_GAMECONTROLLERCONFIG=$SDL_GAMECONTROLLERCONFIG"
+@@ -44,6 +44,10 @@
+ export FOF_LIBGL="$GAMEDIR/gl4es.aarch64/libGL.so.1"
+ export FOF_LIBEGL="$GAMEDIR/gl4es.aarch64/libEGL.so.1"
+ export PYOPENGL_USE_ACCELERATE=0
++# El contexto real es EGL (SDL mali + gl4es), no GLX: sin esto
++# PyOpenGL elige la plataforma GLX, glXGetCurrentContext devuelve
++# 0 y el primer glVertexPointer del menu muere en contextdata.
++export PYOPENGL_PLATFORM=egl
+ export LIBGL_STACKTRACE=1
+ export LIBGL_NOBANNER=1 LIBGL_LOG=0 LIBGL_DEBUG=0
+ # Preguntar a PortMaster que modo ES/framebuffer quiere este CFW.
+--- a/frets-on-fire-original/main.py
++++ b/frets-on-fire-original/main.py
+@@ -76,6 +76,14 @@
+     import pygame
+     diagnostico(pygame)
+ 
++    # El contexto real es EGL (SDL mali + gl4es), no GLX. Hay que
++    # decirselo a PyOpenGL antes de que compat lo importe: si elige
++    # GLX, glXGetCurrentContext devuelve 0 en la RG y el primer
++    # glVertexPointer del menu explota en contextdata (v1.0.1).
++    if os.environ.get("FOF_GLES"):
++        os.environ.setdefault("PYOPENGL_PLATFORM", "egl")
++        log("PYOPENGL_PLATFORM=", os.environ["PYOPENGL_PLATFORM"])
++
+     import compat
+     compat.instalar(pygame)
+ 
+@@ -141,6 +149,13 @@
+                 sw, sh = superficie.get_size()
+                 glViewport(0, 0, int(sw), int(sh))
+                 log("GL_VIEWPORT fijado a", sw, sh)
++            try:
++                from OpenGL import platform as _plataforma_gl
++                _ctx = _plataforma_gl.GetCurrentContext()
++                log("contexto GL actual (PyOpenGL):", _ctx,
++                    hex(_ctx) if isinstance(_ctx, int) else "")
++            except Exception as e:
++                log("contexto GL actual no legible:", e)
+         except Exception as e:
+             log("GL sin identificar todavia:", e)
+         try:
+--- a/frets-on-fire-original/OpenGL/contextdata.py
++++ b/frets-on-fire-original/OpenGL/contextdata.py
+@@ -28,6 +28,15 @@
+ }
+ STORAGES = [ storedPointers, storedWeakPointers ]
+ 
++# PortMaster (Frets on Fire v1.0.2): el juego tiene una sola
++# ventana y un solo contexto GL durante toda la partida. Si la
++# plataforma anuncia el contexto como 0 (GLX sobre un contexto
++# EGL real, como en la RG40XX H con gl4es), el almacenamiento de
++# punteros sigue siendo correcto con una clave unica constante:
++# lo unico que hace es mantener vivas las referencias a los
++# arrays que GL lee al dibujar, y cada gl*Pointer las reescribe.
++_CONTEXTO_UNICO = "portmaster-contexto-unico"
++
+ def getContext( context = None ):
+     """Get the context (if passed, just return)
+     
+@@ -35,11 +44,9 @@
+     """
+     if context is None:
+         context = platform.GetCurrentContext()
+-        if context == 0:
+-            from OpenGL import error
+-            raise error.Error(
+-                """Attempt to retrieve context when no valid context"""
+-            )
++        if not context:
++            # Ver _CONTEXTO_UNICO arriba: una sola ventana/contexto.
++            context = _CONTEXTO_UNICO
+     return context
+ def setValue( constant, value, context=None, weak=False ):
+     """Set a stored value for the given context
+@@ -121,7 +128,7 @@
+     Context object with the (now invalid) context ID as parameter.
+     """
+     if context is None:
+-        context = platform.GetCurrentContext()
++        context = platform.GetCurrentContext() or _CONTEXTO_UNICO
+     for storage in STORAGES:
+         try:
+             del storedPointers[ context ]
+--- a/frets-on-fire-original/OpenGL/platform/egl.py
++++ b/frets-on-fire-original/OpenGL/platform/egl.py
+@@ -103,7 +103,11 @@
+     DEFAULT_FUNCTION_TYPE = staticmethod( ctypes.CFUNCTYPE )
+     @baseplatform.lazy_property
+     def GetCurrentContext( self ):
+-        return self.EGL.eglGetCurrentContext
++        # PortMaster: sin restype, ctypes trunca el puntero del
++        # contexto a int de 32 bits en aarch64.
++        funcion = self.EGL.eglGetCurrentContext
++        funcion.restype = ctypes.c_void_p
++        return funcion
+ 
+     def getGLUTFontPointer( self, constant ):
+         """Platform specific function to retrieve a GLUT font pointer

@@ -1,0 +1,509 @@
+--- a/fretsonfire/Dialogs.py	2026-12-30 13:45:00.000000000 +0000
++++ b/fretsonfire/Dialogs.py	2026-12-30 15:28:32.723743704 +0000
+@@ -699,7 +699,7 @@
+           glTranslatef(0, -h / 2, 0)
+         
+           glPushMatrix()
+-          if abs(d) < 0.55:  # PortMaster: menos cassettes 3D por fotograma en H700
++          if abs(d) < 0.34:  # PortMaster v1.0.7: solo seleccionado y vecinos cercanos
+             if isinstance(item, Song.SongInfo):
+               glRotate(self.itemAngles[i], 0, 0, 1)
+               self.renderCassette(item.cassetteColor, self.itemLabels[i])
+
+--- a/fretsonfire/Font.py	2026-12-30 13:45:00.000000000 +0000
++++ b/fretsonfire/Font.py	2026-12-30 15:28:32.722157577 +0000
+@@ -136,8 +136,9 @@
+         y += w * direction[1]
+       cacheEntry.append((currentTexture, vertexCount, vertices[:vertexCount], texCoords[:vertexCount]))
+ 
+-      # Don't store very short strings
+-      if len(text) > 5:
++      # PortMaster v1.0.7: cachear tambien textos cortos (marcador,
++      # multiplicador); antes se reconstruian en cada fotograma.
++      if len(text) >= 1:
+         # Limit the cache size
+         if len(self.stringCache) > self.stringCacheLimit:
+           del self.stringCache[list(self.stringCache.keys())[0]]
+@@ -173,8 +174,12 @@
+       text = "".join(reversed(text))
+ 
+     if self.outline:
++      # PortMaster v1.0.7: sin glGetFloatv por texto (consulta GL
++      # varias veces por fotograma); el alfa del contorno es el
++      # ultimo que puso Theme, o 1 si nadie lo toco.
++      from . import Theme as _Theme
+       glPushAttrib(GL_CURRENT_BIT)
+-      glColor4f(0, 0, 0, glGetFloatv(GL_CURRENT_COLOR)[3])
++      glColor4f(0, 0, 0, getattr(_Theme, "currentAlpha", 1.0))
+       self._renderString(text, (pos[0] + 0.003, pos[1] + 0.003), direction, scale)
+       glPopAttrib()
+ 
+
+--- a/fretsonfire/Guitar.py	2026-12-30 13:45:00.000000000 +0000
++++ b/fretsonfire/Guitar.py	2026-12-30 15:28:32.722838136 +0000
+@@ -74,8 +74,13 @@
+     self.selectedString = (self.selectedString + 1) % self.strings
+ 
+   def setBPM(self, bpm):
+-    self.earlyMargin       = 60000.0 / bpm / 3.5
+-    self.lateMargin        = 60000.0 / bpm / 3.5
++    # PortMaster v1.0.7: ventana algo mas generosa que el /3.5
++    # original. A los fps de la H700 el rasgueo se procesa con un
++    # fotograma de retraso y Smok sentia que no daba a ninguna
++    # nota; /2.6 da unos 55 ms mas por lado a 120 bpm sin volver
++    # el juego trivial.
++    self.earlyMargin       = 60000.0 / bpm / 2.6
++    self.lateMargin        = 60000.0 / bpm / 2.6
+     self.noteReleaseMargin = 60000.0 / bpm / 2
+     self.bpm               = bpm
+     self.baseBeat          = 0.0
+
+--- a/fretsonfire/GuitarScene.py	2026-12-30 13:45:00.000000000 +0000
++++ b/fretsonfire/GuitarScene.py	2026-12-30 15:28:32.723391966 +0000
+@@ -57,7 +57,7 @@
+     self.lastPickPos      = None
+     self.lastSongPos      = 0.0
+     self.keyBurstTimeout  = None
+-    self.keyBurstPeriod   = 30
++    self.keyBurstPeriod   = 90  # PortMaster v1.0.7: era 30 ms; a pocos fps el traste llegaba tarde tras el rasgueo
+     self.paused           = False
+     self.camera.target    = (0, 0, 4)
+     self.camera.origin    = (0, 3, -3)
+
+--- a/fretsonfire/Mesh.py	2026-12-30 13:45:00.000000000 +0000
++++ b/fretsonfire/Mesh.py	2026-12-30 15:28:24.731726075 +0000
+@@ -23,13 +23,26 @@
+ 
+ from . import Collada
+ 
++import numpy
++
+ class Mesh:
++  """Malla COLLADA del juego original.
++
++  PortMaster v1.0.7: antes cada malla se compilaba en una display
++  list de OpenGL y gl4es la repetia poligono a poligono en cada
++  fotograma (nota 202 poligonos x3 sub-mallas, tecla 154 x5,
++  cassette 1248). En la RG eso dejaba la partida a 9-24 fps y la
++  lista de canciones a 2-3 fps (log de Smok 2026-12-30). Ahora
++  la geometria se triangula una sola vez a arrays de vertices y
++  cada fotograma es un glDrawArrays por sub-malla, con las mismas
++  transformaciones de nodo y luces del original.
++  """
+   def __init__(self, fileName):
+     self.doc = Collada.DaeDocument()
+     self.doc.LoadDocumentFromFile(fileName)
+-    self.geoms = {}
+-    self.fullGeoms = {}
+-    
++    self.geoms = {}       # nombre -> [(verts, norms, texcoords, n)]
++    self._built = False
++
+   def _unflatten(self, array, stride):
+     return [tuple(array[i * stride : (i + 1) * stride]) for i in range(len(array) // stride)]
+ 
+@@ -42,114 +55,113 @@
+     glLightfv(GL_LIGHT0 + n, GL_AMBIENT, (0.0, 0.0, 0.0, 0.0))
+ 
+   def setupMaterial(self, material):
+-    # Material data is not parsed by the lightweight COLLADA loader yet.
+     return
+ 
++  def _build(self):
++    self._built = True
++    for geom in self.doc.geometriesLibrary.items:
++      parts = []
++      for prim in geom.data.primitives:
++        maxOffset = 0
++        vertexOffset = normalOffset = texcoordOffset = None
++        vertices = normals = texcoords = None
++        for input in prim.inputs:
++          maxOffset = max(maxOffset, input.offset)
++          if input.semantic == "VERTEX":
++            vertexOffset = input.offset
++            src = geom.data.FindSource(geom.data.vertices.FindInput("POSITION"))
++            vertices = self._unflatten(src.source.data, src.techniqueCommon.accessor.stride)
++          elif input.semantic == "NORMAL":
++            normalOffset = input.offset
++            src = geom.data.FindSource(input)
++            normals = self._unflatten(src.source.data, 3)
++          elif input.semantic == "TEXCOORD":
++            texcoordOffset = input.offset
++            src = geom.data.FindSource(input)
++            texcoords = self._unflatten(src.source.data, 2)
++        if normalOffset is None:
++          try:
++            src = geom.data.FindSource(geom.data.vertices.FindInput("NORMAL"))
++            normals = self._unflatten(src.source.data, 3)
++            normalOffset = vertexOffset
++          except Exception:
++            normals = None
++        # Triangulos (abanico) a partir de poligonos o triangulos.
++        tris = []
++        if hasattr(prim, "polygons"):
++          for poly in prim.polygons:
++            idx = self._unflatten(poly, maxOffset + 1)
++            for k in range(1, len(idx) - 1):
++              tris.append((idx[0], idx[k], idx[k + 1]))
++        elif hasattr(prim, "triangles"):
++          idx = self._unflatten(prim.triangles, maxOffset + 1)
++          for k in range(0, len(idx) - 2, 3):
++            tris.append((idx[k], idx[k + 1], idx[k + 2]))
++        if not tris or vertices is None:
++          continue
++        n = len(tris) * 3
++        verts = numpy.empty((n, 3), numpy.float32)
++        norms = numpy.empty((n, 3), numpy.float32) if normals else None
++        texs = numpy.empty((n, 2), numpy.float32) if texcoords else None
++        i = 0
++        for tri in tris:
++          for indices in tri:
++            verts[i] = vertices[indices[vertexOffset]]
++            if norms is not None:
++              norms[i] = normals[indices[normalOffset]]
++            if texs is not None:
++              texs[i] = texcoords[indices[texcoordOffset]]
++            i += 1
++        parts.append((verts, norms, texs, n))
++      self.geoms[geom.name] = parts
++
++  def _drawParts(self, parts):
++    for verts, norms, texs, n in parts:
++      glEnableClientState(GL_VERTEX_ARRAY)
++      glVertexPointer(3, GL_FLOAT, 0, verts)
++      if norms is not None:
++        glEnableClientState(GL_NORMAL_ARRAY)
++        glNormalPointer(GL_FLOAT, 0, norms)
++      if texs is not None:
++        glEnableClientState(GL_TEXTURE_COORD_ARRAY)
++        glTexCoordPointer(2, GL_FLOAT, 0, texs)
++      glDrawArrays(GL_TRIANGLES, 0, n)
++      glDisableClientState(GL_VERTEX_ARRAY)
++      if norms is not None:
++        glDisableClientState(GL_NORMAL_ARRAY)
++      if texs is not None:
++        glDisableClientState(GL_TEXTURE_COORD_ARRAY)
++
+   def render(self, geomName = None):
+-    if geomName in self.fullGeoms:
+-      glCallList(self.fullGeoms[geomName])
+-      return
+-      
+-    # Prepare a new list for all the geometry
++    if not self._built:
++      self._build()
+     if not self.geoms:
+-      for geom in self.doc.geometriesLibrary.items:
+-        self.geoms[geom.name] = glGenLists(1)
+-        glNewList(self.geoms[geom.name], GL_COMPILE)
+-  
+-        for prim in geom.data.primitives:
+-          maxOffset = vertexOffset = normalOffset = 0
+-          vertexOffset = None
+-          normalOffset = None
+-          texcoordOffset = None
+-          vertices = None
+-          normals = None
+-          texcoords = None
+-  
+-          for input in prim.inputs:
+-            maxOffset = max(maxOffset, input.offset)
+-            if input.semantic == "VERTEX":
+-              vertexOffset = input.offset
+-              vertices = geom.data.FindSource(geom.data.vertices.FindInput("POSITION"))
+-              assert vertices.techniqueCommon.accessor.stride == 3
+-              vertices = self._unflatten(vertices.source.data, vertices.techniqueCommon.accessor.stride)
+-            elif input.semantic == "NORMAL":
+-              normalOffset = input.offset
+-              normals = geom.data.FindSource(input)
+-              normals = self._unflatten(normals.source.data, 3)
+-            elif input.semantic == "TEXCOORD":
+-              texcoordOffset = input.offset
+-              texcoords = geom.data.FindSource(input)
+-              texcoords = self._unflatten(texcoords.source.data, 2)
+-  
+-          if normalOffset is None:
+-            normals = geom.data.FindSource(geom.data.vertices.FindInput("NORMAL"))
+-            normals = self._unflatten(normals.source.data, 3)
+-            normalOffset = vertexOffset
+-  
+-          def drawElement(indices, offset, array, func):
+-            if offset is not None:
+-              func(*array[indices[offset]])
+-          
+-          if hasattr(prim, "polygons"):
+-            for poly in prim.polygons:
+-              glBegin(GL_POLYGON)
+-              for indices in self._unflatten(poly, maxOffset + 1):
+-                drawElement(indices, normalOffset,   normals,   glNormal3f)
+-                drawElement(indices, texcoordOffset, texcoords, glTexCoord2f)
+-                drawElement(indices, vertexOffset,   vertices,  glVertex3f)
+-              glEnd()
+-          elif hasattr(prim, "triangles"):
+-           glBegin(GL_TRIANGLES)
+-           for indices in self._unflatten(prim.triangles, maxOffset + 1):
+-              drawElement(indices, normalOffset,   normals,   glNormal3f)
+-              drawElement(indices, texcoordOffset, texcoords, glTexCoord2f)
+-              drawElement(indices, vertexOffset,   vertices,  glVertex3f)
+-           glEnd()
+-            
+-        glEndList()
+-      
+-    # Prepare a new display list for this particular geometry
+-    self.fullGeoms[geomName] = glGenLists(1)
+-    glNewList(self.fullGeoms[geomName], GL_COMPILE)
+-    
+-    if self.geoms:
+-      # setup lights
+-      for scene in self.doc.visualScenesLibrary.items:
+-        for node in scene.nodes:
+-          for n, light in enumerate(node.iLights):
+-            if light.object:
+-              # TODO: hierarchical node transformation, other types of lights
+-              pos = [0.0, 0.0, 0.0, 1.0]
+-              for t in node.transforms:
+-                if t[0] == "translate":
+-                  pos = t[1]
+-              self.setupLight(light.object, n, pos)
+-              
+-      # render geometry
+-      for scene in self.doc.visualScenesLibrary.items:
+-        for node in scene.nodes:
+-          if geomName is not None and node.name != geomName:
+-            continue
+-          for geom in node.iGeometries:
+-            if geom.object:
+-              #for mat in geom.bindMaterials:
+-              #  self.setupMaterial(mat)
+-                
+-              glPushMatrix()
+-              for t in node.transforms:
+-                if t[0] == "translate":
+-                  glTranslatef(*t[1])
+-                elif t[0] == "rotate":
+-                  glRotatef(t[1][3], t[1][0], t[1][1], t[1][2])
+-                elif t[0] == "scale":
+-                  glScalef(*t[1])
+-              if geom.object.name in self.geoms:
+-                glCallList(self.geoms[geom.object.name])
+-              glPopMatrix()
+-      glDisable(GL_LIGHTING)
+-      for n in range(8):
+-        glDisable(GL_LIGHT0 + n)
+-    glEndList()
+-      
+-    # Render the new list
+-    self.render(geomName)
++      return
++    for scene in self.doc.visualScenesLibrary.items:
++      for node in scene.nodes:
++        for n, light in enumerate(node.iLights):
++          if light.object:
++            pos = [0.0, 0.0, 0.0, 1.0]
++            for t in node.transforms:
++              if t[0] == "translate":
++                pos = t[1]
++            self.setupLight(light.object, n, pos)
++    for scene in self.doc.visualScenesLibrary.items:
++      for node in scene.nodes:
++        if geomName is not None and node.name != geomName:
++          continue
++        for geom in node.iGeometries:
++          if geom.object and geom.object.name in self.geoms:
++            glPushMatrix()
++            for t in node.transforms:
++              if t[0] == "translate":
++                glTranslatef(*t[1])
++              elif t[0] == "rotate":
++                glRotatef(t[1][3], t[1][0], t[1][1], t[1][2])
++              elif t[0] == "scale":
++                glScalef(*t[1])
++            self._drawParts(self.geoms[geom.object.name])
++            glPopMatrix()
++    glDisable(GL_LIGHTING)
++    for n in range(8):
++      glDisable(GL_LIGHT0 + n)
+
+--- a/fretsonfire/Theme.py	2026-12-30 13:45:00.000000000 +0000
++++ b/fretsonfire/Theme.py	2026-12-30 15:28:32.722646549 +0000
+@@ -64,8 +64,14 @@
+   selectedColor   = hexToColor(config.get("theme", "selected_color"))
+   fretColors      = [hexToColor(config.get("theme", "fret%d_color" % i)) for i in range(5)]
+ 
++currentAlpha = 1.0
++
+ def setSelectedColor(alpha = 1.0):
++  global currentAlpha
++  currentAlpha = alpha
+   _get_gl_color4f()(*(selectedColor + (alpha,)))
+ 
+ def setBaseColor(alpha = 1.0):
++  global currentAlpha
++  currentAlpha = alpha
+   _get_gl_color4f()(*(baseColor + (alpha,)))
+
+--- a/fretsonfire/Timer.py	2026-12-30 13:45:00.000000000 +0000
++++ b/fretsonfire/Timer.py	2026-12-30 15:28:32.721420552 +0000
+@@ -44,8 +44,13 @@
+       diff = ticks - self.ticks
+       if diff >= self.timestep:
+         break
+-      if not self.highPriority:
+-        pygame.time.wait(0)
++      # PortMaster v1.0.7: el original giraba en vacio con wait(0)
++      # (o ni eso en highPriority), quemando un nucleo entero y
++      # compitiendo con el audio (underruns ALSA en el log). Dormir
++      # lo que falta menos 1 ms libera la CPU sin perder el ritmo.
++      falta = self.timestep - diff
++      if falta > 1:
++        pygame.time.wait(int(falta - 1))
+ 
+     self.ticks = ticks
+     self.frame += 1
+
+--- a/fretsonfire/View.py	2026-12-30 13:45:00.000000000 +0000
++++ b/fretsonfire/View.py	2026-12-30 15:28:32.721798068 +0000
+@@ -147,9 +147,9 @@
+     glPushMatrix()
+     glLoadIdentity()
+ 
+-    viewport = glGetIntegerv(GL_VIEWPORT)
+-    if viewport[2] - viewport[0] <= 0 or viewport[3] - viewport[1] <= 0:
+-      viewport = self.geometry
++    # PortMaster v1.0.7: geometria conocida, sin preguntar a GL
++    # en cada cambio de proyeccion (varias veces por fotograma).
++    viewport = self.geometry
+     if normalize:
+       w = viewport[2] - viewport[0]
+       h = viewport[3] - viewport[1]
+@@ -174,13 +174,9 @@
+     glPopMatrix()
+ 
+   def setGeometry(self, geometry):
+-    viewport = glGetIntegerv(GL_VIEWPORT)
++    viewport = self.geometry
+     w = viewport[2] - viewport[0]
+     h = viewport[3] - viewport[1]
+-    if w <= 0 or h <= 0:
+-      viewport = self.geometry
+-      w = viewport[2] - viewport[0]
+-      h = viewport[3] - viewport[1]
+     s = (w, h, w, h)
+ 
+     geometry = tuple([(type(coord) == float) and int(s[i] * coord) or int(coord) for i, coord in enumerate(geometry)])
+
+--- a/fretsonfire/data/stage.ini	2026-12-30 13:45:00.000000000 +0000
++++ b/fretsonfire/data/stage.ini	2026-12-30 15:28:32.766831007 +0000
+@@ -129,58 +129,6 @@
+ angle        = 10
+ period       = 75
+ 
+-[layer11]
+-texture      = stage_light.png
+-xres         = 256
+-yres         = 256
+-xpos         = -0.69
+-ypos         = -0.8
+-xscale       = 3.0
+-yscale       = 3.0
+-angle        = -12.0
+-src_blending = src_alpha
+-dst_blending = one
+-foreground   = 1
+-
+-[layer11:fx1]
+-type         = light
+-trigger      = pick
+-light_number = 1
+-intensity    = 0.7
+-
+-[layer11:fx2]
+-type         = rotate
+-trigger      = miss
+-profile      = sinstep
+-angle        = -10
+-period       = 100
+-
+-[layer12]
+-texture      = stage_light.png
+-xres         = 256
+-yres         = 256
+-xpos         = -0.48
+-ypos         = -0.83
+-xscale       = 3.0
+-yscale       = 3.0
+-angle        = -16.0
+-src_blending = src_alpha
+-dst_blending = one
+-foreground   = 1
+-
+-[layer12:fx1]
+-type         = light
+-trigger      = pick
+-light_number = 2
+-intensity    = 0.7
+-
+-[layer12:fx2]
+-type         = rotate
+-trigger      = miss
+-profile      = sinstep
+-angle        = 7
+-period       = 150
+-
+ [layer13]
+ texture      = stage_light.png
+ xres         = 256
+@@ -206,53 +154,3 @@
+ angle        = 12
+ period       = 250
+ 
+-[layer14]
+-texture      = stage_light.png
+-xres         = 256
+-yres         = 256
+-xpos         = 0.64
+-ypos         = -0.84
+-xscale       = 3.0
+-yscale       = 3.0
+-angle        = 12.0
+-src_blending = src_alpha
+-dst_blending = one
+-foreground   = 1
+-
+-[layer14:fx1]
+-type         = light
+-trigger      = pick
+-light_number = 1
+-intensity    = 0.7
+-
+-[layer14:fx2]
+-type         = rotate
+-trigger      = miss
+-profile      = sinstep
+-angle        = -5
+-period       = 200
+-
+-[layer15]
+-texture      = stage_light.png
+-xres         = 256
+-yres         = 256
+-xpos         = 0.46
+-ypos         = -0.9
+-xscale       = 3.0
+-yscale       = 3.0
+-angle        = 19.0
+-src_blending = src_alpha
+-dst_blending = one
+-foreground   = 1
+-
+-[layer15:fx1]
+-type         = light
+-trigger      = pick
+-light_number = 2
+-intensity    = 0.7
+-
+-[layer15:fx2]
+-type         = rotate
+-trigger      = miss
+-angle        = -5
+-period       = 150

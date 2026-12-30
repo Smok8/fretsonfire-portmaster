@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<gameList>
+  <game>
+    <path>./Frets on Fire Original.sh</path>
+    <name>Frets on Fire</name>
+    <desc>El Frets on Fire original de Unreal Voodoo, tal cual, en espanol. Guitarra de 5 trastes con 8 canciones libres dentro y hueco para las tuyas. Trastes L2 L1 R1 R2 A, rasgueo con cruceta arriba/abajo.</desc>
+    <releasedate>20261230T000000</releasedate>
+    <developer>Unreal Voodoo</developer>
+    <publisher>Smok</publisher>
+    <genre>Rhythm</genre>
+    <players>1</players>
+    <image>./frets-on-fire-original/cover.png</image>
+  </game>
+</gameList>

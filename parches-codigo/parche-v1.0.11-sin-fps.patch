@@ -1,0 +1,36 @@
+--- a/frets-on-fire-original/actualizar_controles.py
++++ b/frets-on-fire-original/actualizar_controles.py
+@@ -84,7 +84,6 @@
+ # Ajustes que manda el jugador en Opciones: solo primera vez.
+ poner("game", "language", "Spanish", True)
+ poner("game", "autopreview", "True", True)
+-poner("video", "showfps", "True", True)
+ poner("player", "name", "Smok", True)
+ # Valores seguros forzados en cada arranque: en Opciones ya no
+ # se ofrecen, y un ini viejo con MSAA 8x, otra resolucion, FPS 1
+@@ -111,6 +110,14 @@
+ if not ini.has_option("game", "delay_v109"):
+     poner("audio", "delay", "25")
+     poner("game", "delay_v109", "1")
++# Contador FPS: fue herramienta de diagnostico (v1.0.6-v1.0.10) y
++# Smok confirmo jugable la v1.0.10; la v1.0.11 final va sin
++# contador en pantalla. Migracion unica a apagado; despues manda
++# Opciones > Configuracion de video > Mostrar FPS si alguien lo
++# quiere volver a encender. El log sigue anotando [fps] cada 5 s.
++if not ini.has_option("game", "fps_v1011"):
++    poner("video", "showfps", "False")
++    poner("game", "fps_v1011", "1")
+ # Facil preseleccionada en cada arranque (Smok); en la
+ # sesion puede elegir otra dificultad tras la cancion.
+ poner("player", "difficulty", "2")
+--- a/frets-on-fire-original/fretsonfire/GameEngine.py
++++ b/frets-on-fire-original/fretsonfire/GameEngine.py
+@@ -62,7 +62,7 @@
+ # PortMaster: contador pequeno y legible, activado de serie para
+ # poder medir menus y partida en la consola. Se puede apagar en
+ # Opciones > Configuracion de video > Mostrar FPS.
+-Config.define("video",  "showfps",      bool,  True,  text = "Mostrar FPS", options = {False: "No", True: "Sí"})
++Config.define("video",  "showfps",      bool,  False,  text = "Mostrar FPS", options = {False: "No", True: "Sí"})
+ #Config.define("opengl", "svgquality",   int,   NORMAL_QUALITY,  text = _("SVG Quality"), options = {LOW_QUALITY: _("Low"), NORMAL_QUALITY: _("Normal"), HIGH_QUALITY: _("High")})
+ Config.define("audio",  "frequency",    int,   44100, text = _("Sample Frequency"), options = [8000, 11025, 22050, 32000, 44100, 48000])
+ Config.define("audio",  "bits",         int,   16,    text = _("Sample Bits"), options = [16, 8])

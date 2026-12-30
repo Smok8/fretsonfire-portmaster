@@ -1,0 +1,320 @@
+--- a/frets-on-fire-original/fretsonfire/Player.py
++++ b/frets-on-fire-original/fretsonfire/Player.py
+@@ -67,6 +67,7 @@
+ KEY4    = 0x200
+ KEY5    = 0x400
+ CANCEL  = 0x800
++ACCEPT  = 0x1000  # PortMaster: boton A fisico, confirma en menus
+ 
+ SCORE_MULTIPLIER = [0, 10, 20, 30]
+ 
+@@ -83,6 +84,7 @@
+ Config.define("player", "key_4",        str, "K_F4",     text = _("Fret #4"))
+ Config.define("player", "key_5",        str, "K_F5",     text = _("Fret #5"))
+ Config.define("player", "key_cancel",   str, "K_ESCAPE", text = _("Cancel"))
++Config.define("player", "key_accept",   str, "K_RETURN", text = _("Accept"))
+ Config.define("player", "name",         str, "")
+ Config.define("player", "difficulty",   int, Song.EASY_DIFFICULTY)
+ 
+@@ -111,7 +113,11 @@
+       keycode("key_4"):         KEY4,
+       keycode("key_5"):         KEY5,
+       keycode("key_cancel"):    CANCEL,
++      keycode("key_accept"):    ACCEPT,
+     }
++    # Escape (Start traducido en main.py) siempre cancela/pausa,
++    # aunque key_cancel sea el boton Select de la consola.
++    self.controlMapping.setdefault(pygame.K_ESCAPE, CANCEL)
+     
+     # Multiple key support
+     self.heldKeys = {}
+--- a/frets-on-fire-original/fretsonfire/Menu.py
++++ b/frets-on-fire-original/fretsonfire/Menu.py
+@@ -122,12 +122,12 @@
+     self.time = 0
+     choice = self.choices[self.currentIndex]
+     c = self.engine.input.controls.getMapping(key)
+-    if c in [Player.KEY1, Player.KEY4, Player.ACTION1] or key == pygame.K_RETURN:
++    if c in [Player.KEY1, Player.KEY4, Player.ACTION1, Player.ACCEPT] or key == pygame.K_RETURN:
+       choice.trigger(self.engine)
+       self.engine.data.acceptSound.play()
+-    elif c in [Player.CANCEL, Player.KEY2]:
+-      if self.onCancel:
+-        self.onCancel()
++    elif c in [Player.CANCEL]:
++      if self.onCancel and self.onCancel():
++        return True  # quedarse: menu principal, salir solo con Salir
+       self.engine.view.popLayer(self)
+       self.engine.input.removeKeyListener(self)
+       self.engine.data.cancelSound.play()
+--- a/frets-on-fire-original/fretsonfire/MainMenu.py
++++ b/frets-on-fire-original/fretsonfire/MainMenu.py
+@@ -70,7 +70,7 @@
+       (_("Credits"),     self.showCredits),
+       (_("Quit"),        self.quit),
+     ]
+-    self.menu = Menu(self.engine, mainMenu, onClose = lambda: self.engine.view.popLayer(self))
++    self.menu = Menu(self.engine, mainMenu, onClose = lambda: self.engine.view.popLayer(self), onCancel = lambda: True)
+ 
+   def shown(self):
+     self.engine.view.pushLayer(self.menu)
+--- a/frets-on-fire-original/fretsonfire/Dialogs.py
++++ b/frets-on-fire-original/fretsonfire/Dialogs.py
+@@ -118,10 +118,10 @@
+   def keyPressed(self, key, unicode):
+     self.time = 0
+     c = self.engine.input.controls.getMapping(key)
+-    if (c in [Player.KEY1, Player.KEY4, Player.ACTION1] or key == pygame.K_RETURN) and not self.accepted:
++    if (c in [Player.KEY1, Player.KEY4, Player.ACTION1, Player.ACCEPT] or key == pygame.K_RETURN) and not self.accepted:
+       self.engine.view.popLayer(self)
+       self.accepted = True
+-    elif c in [Player.CANCEL, Player.KEY2] and not self.accepted:
++    elif c in [Player.CANCEL] and not self.accepted:
+       self.text = None
+       self.engine.view.popLayer(self)
+       self.accepted = True
+@@ -177,7 +177,7 @@
+     
+   def keyPressed(self, key, unicode):
+     c = self.engine.input.controls.getMapping(key)
+-    if c in [Player.CANCEL, Player.KEY2] and not self.accepted:
++    if c in [Player.CANCEL] and not self.accepted:
+       self.key = None
+       self.engine.view.popLayer(self)
+       self.accepted = True
+@@ -434,7 +434,7 @@
+       return
+ 
+     c = self.engine.input.controls.getMapping(key)
+-    if c in [Player.KEY1, Player.KEY4, Player.ACTION1] or key == pygame.K_RETURN:
++    if c in [Player.KEY1, Player.KEY4, Player.ACTION1, Player.ACCEPT] or key == pygame.K_RETURN:
+       if self.matchesSearch(self.selectedItem):
+         if isinstance(self.selectedItem, Song.LibraryInfo):
+           self.library     = self.selectedItem.libraryName
+@@ -445,7 +445,7 @@
+           self.accepted = True
+         if not self.song and self.autoPreview:
+           self.engine.data.acceptSound.play()
+-    elif c in [Player.CANCEL, Player.KEY2]:
++    elif c in [Player.CANCEL]:
+       if self.library != Song.DEFAULT_LIBRARY:
+         self.initialItem = self.library
+         self.library     = os.path.dirname(self.library)
+@@ -1071,11 +1071,11 @@
+         diffs = [self.beats[i + 1] - self.beats[i] for i in range(len(self.beats) - 1)]
+         self.bpm = 60000.0 / (sum(diffs) / float(len(diffs)))
+         self.beats = self.beats[-12:]
+-    elif c in [Player.CANCEL, Player.KEY2]:
++    elif c in [Player.CANCEL]:
+       self.engine.view.popLayer(self)
+       self.accepted = True
+       self.bpm      = None
+-    elif c in [Player.KEY1, Player.KEY4, Player.ACTION1] or key == pygame.K_RETURN:
++    elif c in [Player.KEY1, Player.KEY4, Player.ACTION1, Player.ACCEPT] or key == pygame.K_RETURN:
+       self.engine.view.popLayer(self)
+       self.accepted = True
+       
+--- a/frets-on-fire-original/fretsonfire/Lobby.py
++++ b/frets-on-fire-original/fretsonfire/Lobby.py
+@@ -75,9 +75,9 @@
+ 
+   def keyPressed(self, key, unicode):
+     c = self.engine.input.controls.getMapping(key)
+-    if c in [Player.CANCEL, Player.KEY2]:
++    if c in [Player.CANCEL]:
+       self.engine.view.popLayer(self)
+-    elif (c in [Player.KEY1, Player.KEY4, Player.ACTION1] or key == pygame.K_RETURN) and self.canStartGame():
++    elif (c in [Player.KEY1, Player.KEY4, Player.ACTION1, Player.ACCEPT] or key == pygame.K_RETURN) and self.canStartGame():
+       self.gameStarted = True
+       self.session.world.startGame()
+     return True
+--- a/frets-on-fire-original/fretsonfire/Credits.py
++++ b/frets-on-fire-original/fretsonfire/Credits.py
+@@ -204,7 +204,7 @@
+     self.engine.view.popLayer(self)
+ 
+   def keyPressed(self, key, unicode):
+-    if self.engine.input.controls.getMapping(key) in [Player.CANCEL, Player.KEY1, Player.KEY2] or key == pygame.K_RETURN:
++    if self.engine.input.controls.getMapping(key) in [Player.CANCEL, Player.KEY1, Player.KEY4, Player.ACCEPT] or key == pygame.K_RETURN:
+       self.songLoader.cancel()
+       self.quit()
+     return True
+--- a/frets-on-fire-original/actualizar_controles.py
++++ b/frets-on-fire-original/actualizar_controles.py
+@@ -10,8 +10,9 @@
+ Reparto (fisico, izquierda a derecha):
+   trastes 1-5 : L1  X  Y  B  R1
+   rasgueo     : R2 (principal) y L2 (secundario)
+-  menus       : cruceta mueve, B confirma, A vuelve
+-  pausa       : Start (traducido a Escape en main.py) o A
++  menus       : cruceta mueve, A y B confirman, Select vuelve
++  pausa       : Start (traducido a Escape en main.py) o Select
++  menu raiz   : volver no cierra; se sale solo con la opcion Salir
+ El juego original codifica los botones de joystick como
+ 0x10000 + boton y la cruceta como 0x30000 + posicion.
+ """
+@@ -76,7 +77,8 @@
+ poner("player", "key_5", joy("rightshoulder", 8))   # R1
+ poner("player", "key_action1", joy("righttrigger", 14))  # R2 rasgueo
+ poner("player", "key_action2", joy("lefttrigger", 13))   # L2 rasgueo
+-poner("player", "key_cancel", joy("b", 3))          # A fisica: volver/pausa
++poner("player", "key_accept", joy("b", 3))          # A fisica: confirmar
++poner("player", "key_cancel", joy("back", 9))       # Select: volver/pausa
+ poner("player", "key_up", hat(0, 1))
+ poner("player", "key_down", hat(0, -1))
+ poner("player", "key_left", hat(-1, 0))
+@@ -86,7 +88,8 @@
+ with open(RUTA, "w", encoding="iso-8859-1") as f:
+     ini.write(f)
+ print("[controles] ini actualizado:", RUTA)
+-print("[controles] trastes L1=%s X=%s Y=%s B=%s R1=%s rasgueo R2=%s L2=%s"
+-      % (boton("leftshoulder", 7), boton("y", 6), boton("x", 5),
++print("[controles] A=%s B=%s Select=%s Start=Escape(pausa) trastes L1=%s X=%s Y=%s B=%s R1=%s rasgueo R2=%s L2=%s"
++      % (boton("b", 3), boton("a", 4), boton("back", 9),
++         boton("leftshoulder", 7), boton("y", 6), boton("x", 5),
+          boton("a", 4), boton("rightshoulder", 8),
+          boton("righttrigger", 14), boton("lefttrigger", 13)))
+--- a/Frets on Fire Original.sh
++++ b/Frets on Fire Original.sh
+@@ -1,12 +1,13 @@
+ #!/bin/bash
+-# Frets on Fire ORIGINAL v1.0.2 - codigo original de Unreal Voodoo
++# Frets on Fire ORIGINAL v1.0.3 - codigo original de Unreal Voodoo
+ # (revival Python 3 sildur/fretsonfire 1.6.1, GPL-2.0+) corriendo
+ # tal cual sobre pygame_sdl2 del runtime Ren'Py de PortMaster, con
+ # gl4es traduciendo su OpenGL fijo 1.x a GLES2 de la Mali.
+ # No es un motor nuevo ni una copia: es el juego original, con su
+ # menu, su escenario, su editor y sus dificultades.
+ # Controles: trastes L1 X Y B R1, rasgueo R2/L2, cruceta menus,
+-# B confirmar, A volver, Start pausa, salir desde Salir.
++# A y B confirman, Select vuelve, Start pausa, salir desde Salir
++# (volver en el menu principal no cierra el juego).
+ 
+ XDG_DATA_HOME=${XDG_DATA_HOME:-$HOME/.local/share}
+ if [ -d "/opt/system/Tools/PortMaster/" ]; then
+@@ -27,7 +28,7 @@
+ mkdir -p "$CONFDIR/.fretsonfire/songs"
+ cd "$GAMEDIR" || exit 1
+ > "$GAMEDIR/log.txt" && exec > >(tee "$GAMEDIR/log.txt") 2>&1
+-echo "=== Frets on Fire ORIGINAL v1.0.2 (upstream 1.6.1) ==="
++echo "=== Frets on Fire ORIGINAL v1.0.3 (upstream 1.6.1) ==="
+ echo "CFW_NAME=$CFW_NAME directory=$directory DISPLAY=${DISPLAY_WIDTH}x${DISPLAY_HEIGHT}"
+ export SDL_GAMECONTROLLERCONFIG="${SDL_GAMECONTROLLERCONFIG:-$sdl_controllerconfig}"
+ echo "SDL_GAMECONTROLLERCONFIG=$SDL_GAMECONTROLLERCONFIG"
+@@ -140,6 +141,8 @@
+ # Configuracion y controles desde el mando real de esta consola.
+ "$PYTHON_BIN" "$GAMEDIR/actualizar_controles.py" \
+   "$CONFDIR/.fretsonfire/fretsonfire.ini" 2>&1
++# Canciones en zip dejadas en import/: se aplanan a conf/.../songs/
++"$PYTHON_BIN" "$GAMEDIR/importar_canciones.py" 2>&1
+ 
+ # Sin gptokeyb: el juego lee el mando nativo y sale desde su menu
+ # Salir. Select+Start no esta verificado en esta version y no se
+--- a/port.json
++++ b/port.json
+@@ -1 +1 @@
+-{"attr":{"arch":["aarch64"],"desc":"Frets on Fire ORIGINAL v1.0.2 (30-12-2026). El juego original de Unreal Voodoo (revival Python 3 sildur/fretsonfire 1.6.1, GPL-2.0+) corriendo tal cual en RG40XX H/H700: su menu, su escenario, sus dificultades y su editor de canciones, en espanol. Python sobre pygame_sdl2 del runtime Ren'Py de PortMaster, OpenGL fijo 1.x traducido a GLES2 con gl4es, PyOpenGL 3.1.7 incluido. Incluye 8 canciones libres de Debian (Muldjord CC BY-SA 3.0, Sectoid MIT); las 3 canciones originales son propietarias y no van dentro. Canciones propias en ports/frets-on-fire-original/conf/.fretsonfire/songs/. Trastes L1 X Y B R1, rasgueo R2/L2, B confirmar, A volver, Start pausa, salir desde Salir. Sin confirmar aun en RG real; ROCKNIX sin probar.","exp":false,"genres":["rhythm","music"],"image":{"covers":["cover.png"],"screenshot":"screenshot.png","thumbnail":null,"video":null},"inst":"Copia el zip completo a autoinstall. La primera vez puede descargar el runtime Ren'Py si no esta. El parche ligero solo vale encima de una instalacion original ya hecha, descomprimido sobre ports/, nunca en autoinstall.","porter":["Smok"],"reqs":[],"rtr":true,"runtime":"renpy_8.3.4.squashfs","title":"Frets on Fire"},"items":["Frets on Fire Original.sh","frets-on-fire-original"],"items_opt":null,"name":"frets-on-fire-original-v1.0.2.zip","version":4}
+\ No newline at end of file
++{"attr": {"arch": ["aarch64"], "desc": "Frets on Fire ORIGINAL v1.0.3 (30-12-2026). El juego original de Unreal Voodoo (revival Python 3 sildur/fretsonfire 1.6.1, GPL-2.0+) corriendo tal cual en RG40XX H/H700: su menu, su escenario, sus dificultades y su editor de canciones, en espanol. Python sobre pygame_sdl2 del runtime Ren'Py de PortMaster, OpenGL fijo 1.x traducido a GLES2 con gl4es, PyOpenGL 3.1.7 incluido. Incluye 8 canciones libres de Debian (Muldjord CC BY-SA 3.0, Sectoid MIT); las 3 canciones originales son propietarias y no van dentro. Canciones propias en ports/frets-on-fire-original/conf/.fretsonfire/songs/. Trastes L1 X Y B R1, rasgueo R2/L2, A y B confirman, Select vuelve, Start pausa, salir desde Salir. Menu principal confirmado en RG40XX H (musica y cruceta); partida aun sin confirmar en RG real; ROCKNIX sin probar.", "exp": false, "genres": ["rhythm", "music"], "image": {"covers": ["cover.png"], "screenshot": "screenshot.png", "thumbnail": null, "video": null}, "inst": "Copia el zip completo a autoinstall. La primera vez puede descargar el runtime Ren'Py si no esta. El parche ligero solo vale encima de una instalacion original ya hecha, descomprimido sobre ports/, nunca en autoinstall.", "porter": ["Smok"], "reqs": [], "rtr": true, "runtime": "renpy_8.3.4.squashfs", "title": "Frets on Fire"}, "items": ["Frets on Fire Original.sh", "frets-on-fire-original"], "items_opt": null, "name": "frets-on-fire-original-v1.0.3.zip", "version": 4}
+\ No newline at end of file
+--- a/frets-on-fire-original/importar_canciones.py
++++ b/frets-on-fire-original/importar_canciones.py
+@@ -0,0 +1,98 @@
++#!/usr/bin/env python3
++# -*- coding: utf-8 -*-
++"""Importador de canciones para Frets on Fire en PortMaster.
++
++Las canciones del juego son carpetas con song.ini + notes.mid +
++guitar.ogg (song.ogg opcional). Como hoy cuesta encontrarlas y
++vienen en zip con doble carpeta, este script se ejecuta en cada
++arranque: todo .zip que dejes en ports/frets-on-fire-original/
++import/ se abre, se buscan dentro las carpetas de cancion (las que
++tienen notes.mid), se aplanan y se copian a
++conf/.fretsonfire/songs/<nombre>/, que es donde el juego las ve.
++Si viene song.ogg sin guitar.ogg (formato Clone Hero), se copia
++como guitar.ogg. Los zip importados se mueven a import/hechas/
++para no repetir el trabajo; si un zip no trae ninguna cancion
++valida (por ejemplo solo notes.chart, que el original no lee),
++se deja donde estaba y se anota en el log.
++"""
++import os
++import shutil
++import sys
++import zipfile
++
++GAMEDIR = os.path.dirname(os.path.abspath(__file__))
++IMPORT = os.path.join(os.path.dirname(GAMEDIR), "import")
++# En la consola GAMEDIR es ports/frets-on-fire-original/ y la
++# carpeta import/ vive dentro de ella, junto a conf/.
++IMPORT = os.path.join(GAMEDIR, "import")
++DESTINO = os.path.join(GAMEDIR, "conf", ".fretsonfire", "songs")
++HECHAS = os.path.join(IMPORT, "hechas")
++
++
++def log(*args):
++    print("[canciones]", *args, flush=True)
++
++
++def importar_zip(ruta):
++    """Devuelve cuantas canciones se importaron de este zip."""
++    importadas = 0
++    with zipfile.ZipFile(ruta) as z:
++        nombres = z.namelist()
++        # Carpetas de cancion: las que contienen notes.mid
++        carpetas = sorted({os.path.dirname(n) for n in nombres
++                           if os.path.basename(n).lower() == "notes.mid"})
++        for carpeta in carpetas:
++            base = os.path.basename(carpeta) or os.path.splitext(
++                os.path.basename(ruta))[0]
++            destino = os.path.join(DESTINO, base)
++            os.makedirs(destino, exist_ok=True)
++            archivos = {}
++            for n in nombres:
++                if os.path.dirname(n) == carpeta and not n.endswith("/"):
++                    archivos[os.path.basename(n).lower()] = n
++            if "guitar.ogg" not in archivos and "song.ogg" in archivos:
++                archivos["guitar.ogg"] = archivos["song.ogg"]
++            if "song.ini" not in archivos:
++                with open(os.path.join(destino, "song.ini"), "w",
++                          encoding="utf-8") as f:
++                    f.write("[song]\nname = %s\nartist = \n" % base)
++            for nombre, origen in archivos.items():
++                if nombre in ("notes.mid", "guitar.ogg", "song.ogg",
++                              "song.ini", "label.png", "album.png",
++                              "script.txt"):
++                    with z.open(origen) as src, open(
++                            os.path.join(destino, nombre), "wb") as dst:
++                        shutil.copyfileobj(src, dst)
++            log("importada:", base, "->", destino)
++            importadas += 1
++    return importadas
++
++
++def main():
++    os.makedirs(IMPORT, exist_ok=True)
++    os.makedirs(DESTINO, exist_ok=True)
++    zips = [f for f in sorted(os.listdir(IMPORT))
++            if f.lower().endswith(".zip")
++            and os.path.isfile(os.path.join(IMPORT, f))]
++    if not zips:
++        log("sin zip en import/; canciones en conf/.fretsonfire/songs/")
++        return 0
++    for nombre in zips:
++        ruta = os.path.join(IMPORT, nombre)
++        try:
++            n = importar_zip(ruta)
++        except Exception as e:
++            log("ERROR con", nombre, ":", e, "(se deja en import/)")
++            continue
++        if n:
++            os.makedirs(HECHAS, exist_ok=True)
++            shutil.move(ruta, os.path.join(HECHAS, nombre))
++            log(nombre, ":", n, "cancion(es), zip a import/hechas/")
++        else:
++            log(nombre, ": sin notes.mid dentro, no es cancion FoF "
++                "(notes.chart no lo lee el original); se deja en import/")
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())

@@ -1,0 +1,108 @@
+--- a/fretsonfire/GameEngine.py
++++ b/fretsonfire/GameEngine.py
+@@ -59,6 +59,10 @@
+ Config.define("video",  "multisamples", int,   4,     text = _("Antialiasing Quality"), options = {0: _("None"), 2: _("2x"), 4: _("4x"), 6: _("6x"), 8: _("8x")})
+ Config.define("video",  "resolution",   str,   "640x480")
+ Config.define("video",  "fps",          int,   80,    text = _("Frames per Second"), options = dict([(n, n) for n in range(1, 120)]))
++# PortMaster: contador pequeno y legible, activado de serie para
++# poder medir menus y partida en la consola. Se puede apagar en
++# Opciones > Configuracion de video > Mostrar FPS.
++Config.define("video",  "showfps",      bool,  True,  text = "Mostrar FPS", options = {False: "No", True: "Sí"})
+ #Config.define("opengl", "svgquality",   int,   NORMAL_QUALITY,  text = _("SVG Quality"), options = {LOW_QUALITY: _("Low"), NORMAL_QUALITY: _("Normal"), HIGH_QUALITY: _("High")})
+ Config.define("audio",  "frequency",    int,   44100, text = _("Sample Frequency"), options = [8000, 11025, 22050, 32000, 44100, 48000])
+ Config.define("audio",  "bits",         int,   16,    text = _("Sample Bits"), options = [16, 8])
+@@ -211,6 +215,7 @@
+     self.debugLayer         = None
+     self.startupLayer       = None
+     self.loadingScreenShown = False
++    self.fpsLogTick         = 0
+ 
+     Log.debug("Ready.")
+ 
+@@ -331,6 +336,60 @@
+     """
+     return self.data.loadSvgDrawing(target, name, fileName, textureSize)
+ 
++  def renderFpsCounter(self):
++    """Dibuja el contador FPS y lo anota en el log cada 5 s.
++
++    El valor es Timer.fpsEstimate, la estimacion que el juego
++    original ya calculaba cada algo mas de 250 ms para su capa de
++    depuracion (Alt+D en PC, inalcanzable con mando y demasiado
++    grande para 640x480). Aqui se ensena solo una linea pequena
++    arriba a la derecha. El objetivo sembrado en la consola es
++    60 fps, asi que 60 es el techo normal, no un fallo.
++    """
++    fps = float(getattr(self.timer, "fpsEstimate", 0) or 0)
++    ticks = int(getattr(self.timer, "ticks", 0) or 0)
++    if ticks - self.fpsLogTick >= 5000:
++      self.fpsLogTick = ticks
++      Log.info("[fps] %.1f" % fps)
++
++    if not self.config.get("video", "showfps"):
++      return
++    font = getattr(getattr(self, "data", None), "font", None)
++    if not font:
++      return
++
++    text = "FPS %d" % int(round(fps))
++    scale = 0.0012
++    width, height = font.getStringSize(text, scale = scale)
++    x = max(0.005, 0.985 - width)
++    y = 0.018
++
++    self.view.setOrthogonalProjection(normalize = True)
++    try:
++      # Fondo oscuro semitransparente para leerlo sobre cualquier
++      # escenario, sin tapar notas ni menus.
++      glPushAttrib(GL_CURRENT_BIT | GL_ENABLE_BIT)
++      glDisable(GL_TEXTURE_2D)
++      glEnable(GL_BLEND)
++      glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
++      glColor4f(0, 0, 0, 0.45)
++      glBegin(GL_QUADS)
++      glVertex2f(x - 0.008, y - 0.006)
++      glVertex2f(x + width + 0.008, y - 0.006)
++      glVertex2f(x + width + 0.008, y + height + 0.006)
++      glVertex2f(x - 0.008, y + height + 0.006)
++      glEnd()
++      if fps >= 50:
++        glColor3f(0.35, 1.0, 0.35)
++      elif fps >= 30:
++        glColor3f(1.0, 0.85, 0.25)
++      else:
++        glColor3f(1.0, 0.35, 0.30)
++      font.render(text, (x, y), scale = scale)
++      glPopAttrib()
++    finally:
++      self.view.resetProjection()
++
+   def loading(self):
+     """Loading state loop."""
+     done = Engine.run(self)
+@@ -344,6 +403,7 @@
+           self.view.pushLayer(self.startupLayer)
+         self.mainloop = self.main
+       self.view.render()
++      self.renderFpsCounter()
+     self.video.flip()
+     return done
+ 
+@@ -364,6 +424,7 @@
+     self.view.render()
+     if self.debugLayer:
+       self.debugLayer.render(1.0, True)
++    self.renderFpsCounter()
+     self.video.flip()
+     return done
+ 
+--- a/fretsonfire/Settings.py
++++ b/fretsonfire/Settings.py
+@@ -169,6 +169,7 @@
+       ConfigChoice(engine.config, "video",  "resolution"),
+       ConfigChoice(engine.config, "video",  "fullscreen"),
+       ConfigChoice(engine.config, "video",  "fps"),
++      ConfigChoice(engine.config, "video",  "showfps", autoApply = True),
+       ConfigChoice(engine.config, "video",  "multisamples"),
+       #ConfigChoice(engine.config, "opengl", "svgshaders"),    # shaders broken at the moment
+       #ConfigChoice(engine.config, "opengl", "svgquality"),

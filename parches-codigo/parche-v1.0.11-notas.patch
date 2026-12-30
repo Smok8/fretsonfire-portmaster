@@ -1,0 +1,75 @@
+--- a/fretsonfire/GuitarScene.py
++++ b/fretsonfire/GuitarScene.py
+@@ -302,6 +302,13 @@
+ 
+   def keyPressed(self, key, unicode):
+     control = self.controls.keyPressed(key) or 0  # PortMaster: boton sin mapear (X/Y/Select/stick) no debe tumbar la escena
++    # PortMaster v1.0.11: registro de cada tecla que llega a la
++    # escena. En el log v1.0.10 de Smok no habia ni una linea
++    # [rasgueo] con la partida a 32-47 fps: o no rasgueaba o el
++    # rasgueo no llegaba, y sin esta linea no se podia separar.
++    if self.song:
++      Log.info("[tecla] id=%d control=0x%x pos=%.0f" % (
++        key, control, self.getSongPosition()))
+ 
+     if control & (Player.ACTION1 | Player.ACTION2) and self.song:
+       Log.info("[rasgueo] pos=%.0f mantenidos=%s requeridos=%s" % (
+@@ -321,13 +328,25 @@
+     if control & (Player.ACTION1 | Player.ACTION2) and self.song:
+       self.doPick()
+     elif control & (KEYS[0]|KEYS[1]|KEYS[2]|KEYS[3]|KEYS[4]) and self.song:
+-      # Check whether we can tap the currently required notes
++      # PortMaster v1.0.11: tocar el traste justo cuenta, sin
++      # exigir racha previa ni nota tappable. El original solo
++      # dejaba tocar (tap) con racha > 0, asi que la primera
++      # nota exigia rasgueo si o si; en la RG, con los trastes
++      # en los hombros, Smok pulsaba el traste al llegar la
++      # nota, no pasaba nada, no sumaba y el log no registraba
++      # ni rasgueo ni acierto. Ahora, si los trastes mantenidos
++      # coinciden con la nota requerida, la pulsacion acierta
++      # igual que un rasgueo; si no coinciden, no castiga (no
++      # es un fallo, solo queda registrado) y el rasgueo clasico
++      # con cruceta o X/Y sigue valiendo como siempre.
+       pos   = self.getSongPosition()
+       notes = self.guitar.getRequiredNotes(self.song, pos)
+-
+-      if self.player.streak > 0 and \
+-         self.guitar.areNotesTappable(notes) and \
+-         self.guitar.controlsMatchNotes(self.controls, notes):
++      _coincide = self.guitar.controlsMatchNotes(self.controls, notes)
++      Log.info("[traste] pos=%.0f mantenidos=%s requeridos=%s coincide=%s" % (
++        pos,
++        [i for i, k in enumerate(KEYS) if self.controls.getState(k)],
++        [n[1].number for n in notes], _coincide))
++      if _coincide:
+         self.doPick()
+     elif control & Player.CANCEL or key == pygame.K_ESCAPE:
+       self.pauseGame()
+@@ -360,12 +379,12 @@
+ 
+   def keyReleased(self, key):
+     if (self.controls.keyReleased(key) or 0) & (KEYS[0]|KEYS[1]|KEYS[2]|KEYS[3]|KEYS[4]) and self.song:
+-      # Check whether we can tap the currently required notes
++      # PortMaster v1.0.11: soltar tambien puede completar el
++      # acierto si al soltar los mantenidos ya coinciden (acordes
++      # con un traste de mas), sin exigir racha previa.
+       pos   = self.getSongPosition()
+       notes = self.guitar.getRequiredNotes(self.song, pos)
+-      if self.player.streak > 0 and \
+-         self.guitar.areNotesTappable(notes) and \
+-         self.guitar.controlsMatchNotes(self.controls, notes):
++      if self.guitar.controlsMatchNotes(self.controls, notes):
+         self.doPick()
+       # Otherwise we end the pick if the notes have been playing long enough
+       elif self.lastPickPos is not None and pos - self.lastPickPos > self.song.period / 2:
+@@ -386,6 +405,10 @@
+         text = _("Get Ready to Rock")
+         w, h = font.getStringSize(text)
+         font.render(text,  (.5 - w / 2, .3))
++        # PortMaster v1.0.11: aviso de como acertar, en pantalla.
++        _aviso = "Toca el traste al llegar la nota, o mantenlo y rasguea (cruceta o X/Y)"
++        _w, _h = font.getStringSize(_aviso, scale = 0.0012)
++        font.render(_aviso, (.5 - _w / 2, .62), scale = 0.0012)
+         if self.countdown < 6:
+           scale = 0.002 + 0.0005 * (self.countdown % 1) ** 3
+           text = "%d" % (self.countdown)

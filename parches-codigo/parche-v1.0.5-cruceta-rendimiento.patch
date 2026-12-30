@@ -1,0 +1,107 @@
+--- a/fretsonfire/GuitarScene.py
++++ b/fretsonfire/GuitarScene.py
+@@ -290,7 +290,7 @@
+       self.session.world.createScene("GameResultsScene", libraryName = self.libraryName, songName = self.songName)
+ 
+   def keyPressed(self, key, unicode):
+-    control = self.controls.keyPressed(key)
++    control = self.controls.keyPressed(key) or 0  # PortMaster: boton sin mapear (X/Y/Select/stick) no debe tumbar la escena
+ 
+     if control & (Player.ACTION1 | Player.ACTION2):
+       for k in KEYS:
+--- a/fretsonfire/Input.py
++++ b/fretsonfire/Input.py
+@@ -194,9 +194,9 @@
+       self.hatHeldTime += ticks
+       if self.hatHeldTime >= 350:
+         self.hatHeldTime = 260  # siguientes cada ~90 ms
+-        _id = self.hatHeld
+-        if not self.broadcastEvent(self.priorityKeyListeners, "keyPressed", _id, u'\x00'):
+-          self.broadcastEvent(self.keyListeners, "keyPressed", _id, u'\x00')
++        for _id in self.hatHeld:
++          if not self.broadcastEvent(self.priorityKeyListeners, "keyPressed", _id, u'\x00'):
++            self.broadcastEvent(self.keyListeners, "keyPressed", _id, u'\x00')
+     pygame.event.pump()
+     for event in pygame.event.get():
+       if event.type == pygame.KEYDOWN:
+@@ -259,35 +259,33 @@
+           v = event.value
+           event.value = ((1 if v & 2 else 0) - (1 if v & 8 else 0),
+                          (1 if v & 1 else 0) - (1 if v & 4 else 0))
++        # PortMaster v1.0.5: descomponer en cardinales. Antes una
++        # diagonal (arriba+izquierda) generaba un id que no estaba
++        # mapeado a nada y la cruceta "a veces no respondia" en
++        # menus; ahora cada direccion pulsa/suelta por separado,
++        # y en partida arriba en diagonal sigue rasgueando.
+         try:
+-          state     = self.joystickHats[getattr(event, 'joy', 0)][event.hat]
+-          keyEvent  = None
+-
+           _joy = getattr(event, 'joy', 0)
+-          if state != (0, 0) and event.value != state:
+-            _old = self.encodeJoystickHat(_joy, event.hat, state)
+-            if not self.broadcastEvent(self.priorityKeyListeners, "keyReleased", _old):
+-              self.broadcastEvent(self.keyListeners, "keyReleased", _old)
+-            state = (0, 0)
+-            self.hatHeld = None
+-          if event.value != (0, 0) and state == (0, 0):
+-            self.joystickHats[_joy][event.hat] = event.value
+-            keyEvent = "keyPressed"
+-            args     = (self.encodeJoystickHat(_joy, event.hat, event.value), u'\x00')
+-            state    = event.value
+-            self.hatHeld = args[0]
++          _antes = self.joystickHats[_joy][event.hat]
++          _ahora = event.value
++          def _cardinales(pos):
++            s = set()
++            if pos[0]: s.add((pos[0], 0))
++            if pos[1]: s.add((0, pos[1]))
++            return s
++          for pos in _cardinales(_antes) - _cardinales(_ahora):
++            _id = self.encodeJoystickHat(_joy, event.hat, pos)
++            if not self.broadcastEvent(self.priorityKeyListeners, "keyReleased", _id):
++              self.broadcastEvent(self.keyListeners, "keyReleased", _id)
++          for pos in _cardinales(_ahora) - _cardinales(_antes):
++            _id = self.encodeJoystickHat(_joy, event.hat, pos)
++            if not self.broadcastEvent(self.priorityKeyListeners, "keyPressed", _id, u'\x00'):
++              self.broadcastEvent(self.keyListeners, "keyPressed", _id, u'\x00')
++          self.joystickHats[_joy][event.hat] = _ahora
++          _ids = tuple(self.encodeJoystickHat(_joy, event.hat, pos)
++                       for pos in sorted(_cardinales(_ahora)))
++          if _ids != getattr(self, "hatHeld", None):
++            self.hatHeld = _ids or None
+             self.hatHeldTime = 0
+-          elif event.value == (0, 0) and state != (0, 0):
+-            keyEvent = "keyReleased"
+-            args     = (self.encodeJoystickHat(_joy, event.hat, state), )
+-            state    = (0, 0)
+-            self.hatHeld = None
+-          else:
+-            keyEvent = None
+-
+-          if keyEvent:
+-            self.joystickHats[_joy][event.hat] = state
+-            if not self.broadcastEvent(self.priorityKeyListeners, keyEvent, *args):
+-              self.broadcastEvent(self.keyListeners, keyEvent, *args)
+         except KeyError:
+           pass
+--- a/fretsonfire/Resource.py
++++ b/fretsonfire/Resource.py
+@@ -48,9 +48,15 @@
+ 
+   def run(self):
+     self.semaphore.acquire()
+-    # Reduce priority on posix
++    # Reduce priority on posix. PortMaster: os.nice(5) es
++    # acumulativo y cada carga bajaba la prioridad de todo el
++    # proceso hasta el minimo (menus lentos, underruns ALSA);
++    # fijar el valor absoluto es idempotente.
+     if os.name == "posix":
+-      os.nice(5)
++      try:
++        os.setpriority(os.PRIO_PROCESS, 0, 5)
++      except (AttributeError, OSError):
++        pass
+     self.load()
+     self.semaphore.release()
+     self.resultQueue.put(self)

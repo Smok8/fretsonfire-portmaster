@@ -1,0 +1,26 @@
+--- a/fretsonfire/Audio.py
++++ b/fretsonfire/Audio.py
+@@ -104,7 +104,11 @@
+     self.channel = pygame.mixer.Channel(id)
+ 
+   def play(self, sound):
+-    self.channel.play(sound.sound)
++    # Acepta el Sound del juego (con .sound) y tambien el Sound
++    # ya desempaquetado de pygame.mixer/compat. La v1.0.9 pasaba
++    # self.sound desde StreamingSound y aqui se volvia a pedir
++    # .sound: AttributeError al entrar a la cancion en la RG.
++    self.channel.play(getattr(sound, "sound", sound))
+ 
+   def stop(self):
+     self.channel.stop()
+@@ -148,7 +152,9 @@
+     self.channel = channel
+ 
+   def play(self, loops = 0):
+-    self.channel.play(self.sound)
++    # Pasar el Sound del juego entero: Channel.play desempaqueta
++    # .sound una sola vez (v1.0.10, regresion v1.0.9).
++    self.channel.play(self)
+ 
+   def stop(self):
+     self.channel.stop()
